@@ -1,0 +1,62 @@
+# Builds the site, syncs it to S3 and invalidates CloudFront.
+# The bucket, distribution and role live in the iac repo, infrastructure/aws-cozinha. No secrets: the role is assumed through OIDC.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  BUCKET: cozinha-notjustanna-net
+  DISTRIBUTION_ID: E22IOOK1CN7OSH
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run build
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: arn:aws:iam::235562469191:role/cozinha-notjustanna-net-deploy
+          aws-region: us-east-1
+
+      # Assets first, so no page ever points at a file that isn't there yet.
+      # _astro is content-hashed. Everything else: browsers revalidate, CloudFront keeps it until the invalidation.
+      - name: Upload
+        run: |
+          aws s3 sync dist/_astro "s3://$BUCKET/_astro" --no-progress \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync dist "s3://$BUCKET" --no-progress --exclude "_astro/*" \
+            --cache-control "public, max-age=0, s-maxage=31536000, must-revalidate"
+
+      - name: Invalidate CloudFront
+        run: |
+          id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" \
+            --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$id"
+
+      # Last, once no cached page needs the old files.
+      - name: Delete stale files
+        run: aws s3 sync dist "s3://$BUCKET" --no-progress --size-only --delete

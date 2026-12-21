@@ -1,5 +1,11 @@
-export const SITE_TITLE = 'Livro de receitas';
+export const SITE_TITLE = 'Cozinha';
 export const SITE_DESCRIPTION = 'Receitas da minha cozinha';
+
+/** The site's sections, in the header. */
+export const SECTIONS = [
+	{ href: '/receitas/', label: 'Receitas' },
+	{ href: '/combinacoes/', label: 'Combinações' },
+];
 
 export const CATEGORIES = ['Doces', 'Pratos Principais', 'Pães', 'Acompanhamentos'] as const;
 export type Category = (typeof CATEGORIES)[number];

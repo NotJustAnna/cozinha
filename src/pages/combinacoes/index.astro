@@ -1,0 +1,14 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import App from '../../combinacoes/App.jsx';
+import '../../combinacoes/styles.css';
+import { SITE_TITLE } from '../../consts';
+---
+
+<BaseLayout
+	title={`Combinações — ${SITE_TITLE}`}
+	description="O que combina com o quê, na cozinha de casa."
+	wide
+>
+	<App client:only="react" />
+</BaseLayout>

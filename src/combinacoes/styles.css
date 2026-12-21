@@ -1,4 +1,6 @@
 /* Combinações, scoped to its own container so it never styles the rest of the site. */
+/* This file can load before the site's stylesheet: pin Tailwind's layer order first, or "components" would rank below its reset. */
+@layer properties, theme, base, components, utilities;
 @layer components {
 .pw {
   --hue: var(--ds-muted);

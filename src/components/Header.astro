@@ -1,43 +1,39 @@
 ---
 import { SITE_TITLE } from '../consts';
+import Icon from './Icon.astro';
 ---
 
-<header>
-	<nav>
-		<h2><a href="/">{SITE_TITLE}</a></h2>
-		<div class="internal-links">
-			<a href="/">Início</a>
-			<a href="/receitas">Receitas</a>
-		</div>
-	</nav>
+<header class="mx-auto flex w-full max-w-[68rem] items-center justify-between gap-4 px-5 py-[22px] sm:px-page">
+	<a href="/" class="group flex items-center gap-2.5 no-underline">
+		<span class="size-2 bg-accent-fill" aria-hidden="true"></span>
+		<span class="text-title font-light">{SITE_TITLE}</span>
+	</a>
+	<button
+		type="button"
+		id="mode-toggle"
+		class="inline-grid size-10 cursor-pointer place-items-center text-current transition-colors hover:bg-surface-2"
+		aria-label="Alternar tema claro ou escuro"
+		title="Alternar tema (D)"
+	>
+		<Icon name="sun" size={20} class="hidden dark:block" />
+		<Icon name="moon" size={20} class="dark:hidden" />
+	</button>
 </header>
-<style>
-	header {
-		margin: 0;
-		padding: 0 1em;
-		background: #fffbf5;
-		box-shadow: 0 2px 8px rgba(var(--black), 5%);
-	}
-	h2 {
-		margin: 0;
-		font-size: 1em;
-	}
-	h2 a,
-	h2 a.active {
-		text-decoration: none;
-	}
-	nav {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-	nav a {
-		padding: 1em 0.5em;
-		color: var(--black);
-		border-bottom: 4px solid transparent;
-		text-decoration: none;
-	}
-	nav a:hover {
-		border-bottom-color: var(--accent);
-	}
-</style>
+
+<script>
+	const flip = () => {
+		const next = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark';
+		document.documentElement.dataset.mode = next;
+		try {
+			localStorage.setItem('ds-mode', next);
+		} catch {
+			/* private mode */
+		}
+	};
+	document.getElementById('mode-toggle')?.addEventListener('click', flip);
+	addEventListener('keydown', (e) => {
+		const t = e.target as HTMLElement;
+		if (e.key !== 'd' || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
+		flip();
+	});
+</script>

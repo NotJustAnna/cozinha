@@ -1,0 +1,29 @@
+---
+// The design system's icon set (square caps, mitred joins), for pages without React.
+const PATHS = {
+	arrow: 'M3 12 H21 M14 5 L21 12 L14 19',
+	search: 'M3 3 H15 V15 H3 Z M15 15 L21 21',
+	sun: 'M8 8 H16 V16 H8 Z M12 1 V4 M12 20 V23 M1 12 H4 M20 12 H23 M4 4 L6 6 M18 18 L20 20 M20 4 L18 6 M6 18 L4 20',
+	moon: 'M3 3 H21 V21 H3 Z M3 21 L21 3 M12 21 L21 12 M7 21 L21 7 M16 21 L21 16',
+} as const;
+
+interface Props {
+	name: keyof typeof PATHS;
+	size?: number;
+	class?: string;
+}
+
+const { name, size = 24, class: className } = Astro.props;
+---
+
+<svg
+	viewBox="0 0 24 24"
+	width={size}
+	height={size}
+	fill="none"
+	stroke="currentColor"
+	stroke-width="1.5"
+	stroke-linecap="square"
+	stroke-linejoin="miter"
+	aria-hidden="true"
+	class:list={['shrink-0', className]}><path d={PATHS[name]} /></svg>

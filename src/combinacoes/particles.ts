@@ -57,14 +57,21 @@ void main() {
   color = tint * smoothstep(1.0, soft, r);
 }`
 
+/** How to draw one frame. Sizes are in CSS pixels, `pulse` is a place and its age in seconds. */
+export interface Frame {
+  turn: number[], unit: number[], stage: number[], pulse: number[]
+  time: number, lens: number, dot: number, ink: number, soft: number, grains: number
+}
+export type Draw = (table: Float32Array, frame: Frame) => void
+
 function bell() { return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()) }
 
 /** Returns a function that draws a frame, or null where there is no WebGL 2 (the rest still works). */
-export function createParticles(canvas, count) {
+export function createParticles(canvas: HTMLCanvasElement, count: number): Draw | null {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
   if (!gl) return null
-  const compile = (type, source) => {
-    const shader = gl.createShader(type)
+  const compile = (type: number, source: string) => {
+    const shader = gl.createShader(type)!
     gl.shaderSource(shader, source)
     gl.compileShader(shader)
     return shader

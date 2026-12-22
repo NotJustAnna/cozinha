@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@notjustanna/design-system'
-import { HAS_SEASONS, CATS, CUISINES, affordable, byKey, current, entries, fold, graph, groupByCat, inSeason, isMeta, matchAll, pairingsOf, search } from './model.js'
+import { HAS_SEASONS, CATS, CUISINES, affordable, around, byKey, current, entries, fold, formulasFor, graph, groupByCat, inSeason, isMeta, matchAll, pairingsOf, recipesFor, search } from './model.js'
+import Explorer from './Explorer.jsx'
 
 const STRENGTH = { 1: 'Funciona', 2: 'Muito bom', 3: 'Clássico' }
 const PRICE = { 1: 'Barato', 2: 'Médio', 3: 'Caro', 4: 'Luxo' }
@@ -11,6 +12,8 @@ const DEFAULT_LIMITS = { price: 4, rarity: 3 } // what you'd have to travel for 
 const SEASONS = ['primavera', 'verão', 'outono', 'inverno']
 const Ctx = createContext(null)
 const linkTo = (e) => '#/i/' + encodeURIComponent(e.key)
+/** The cloud around one ingredient, or around several bonded together. */
+const graphOf = (...es) => '#/' + (es.length ? '?' + new URLSearchParams(es.map((e) => ['foco', e.key])) : '')
 
 function useStored(name, initial) {
   const [value, set] = useState(() => {
@@ -72,11 +75,11 @@ function Limits() {
   const set = (k) => (e) => setLimits({ ...limits, [k]: +e.target.value })
   return (
     <>
-      <label>Orçamento <select value={limits.price} onChange={set('price')}>
+      <label>Orçamento <select className={limits.price !== DEFAULT_LIMITS.price ? 'on' : ''} value={limits.price} onChange={set('price')}>
         <option value={4}>Qualquer preço</option><option value={3}>Sem luxos</option>
         <option value={2}>Até preço médio</option><option value={1}>Só barato</option>
       </select></label>
-      <label>Onde achar <select value={limits.rarity} onChange={set('rarity')}>
+      <label>Onde achar <select className={limits.rarity !== DEFAULT_LIMITS.rarity ? 'on' : ''} value={limits.rarity} onChange={set('rarity')}>
         <option value={1}>Mercado ou feira</option><option value={2}>No Brasil todo</option>
         <option value={3}>Até loja ou internet</option><option value={4}>Tudo, até o raro</option>
       </select></label>
@@ -115,16 +118,11 @@ function Group({ group, limit, onOpen }) {
   )
 }
 
-/** Any list of ingredients, grouped by food type. Opening a type lists all of it; the
-    open type is in the address, so the Back button closes it. Every filter sits in the
-    sidebar: `filters` are the page's own, `extra` is a second list under the first. */
-function Grouped({ items, limit = 12, showAll = false, extra = [], empty = 'Nada encontrado.', filters, filtersOn = 0 }) {
-  const { limits, setLimits, params } = useContext(Ctx)
-  const top = useRef(null)
+/** The open food type. It's in the address, so the Back button closes it. */
+function useType() {
+  const { params } = useContext(Ctx)
   const cat = params.get('tipo') || ''
-  const [open, setOpen] = useState(false) // small screens only; wide ones always show the sidebar
   const setCat = (id) => {
-    setOpen(false)
     if (id === cat) return
     const next = new URLSearchParams(params)
     if (id) next.set('tipo', id)
@@ -133,6 +131,69 @@ function Grouped({ items, limit = 12, showAll = false, extra = [], empty = 'Nada
     const query = next.toString()
     location.hash = location.hash.split('?')[0].replace(/^#?$/, '#/') + (query && '?' + query)
   }
+  return [cat, setCat]
+}
+
+/** The food types, as a dropdown. Their colours make it the graph's legend too. */
+function TypePicker({ types, total, active, setCat }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  const button = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = (e) => { if (!box.current.contains(e.target)) setOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); button.current.focus() } }
+    addEventListener('pointerdown', outside)
+    addEventListener('focusin', outside)
+    addEventListener('keydown', onKey)
+    return () => {
+      removeEventListener('pointerdown', outside)
+      removeEventListener('focusin', outside)
+      removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  const pick = (id) => { setOpen(false); button.current.focus({ preventScroll: true }); setCat(id) }
+  const now = types.find((g) => g.id === active)
+  return (
+    <div className="types" ref={box}>
+      <button ref={button} className={'field' + (now ? ` on c-${now.id}` : '')} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {now ? <><b />{now.label}</> : 'Todos os tipos'}<span>{now ? now.items.length : total}</span><i className="arrow" />
+      </button>
+      {open && (
+        <div className="cats" role="group" aria-label="Tipo de alimento">
+          <button className={active ? '' : 'on'} aria-pressed={!active} onClick={() => pick('')}>Todos os tipos<span>{total}</span></button>
+          {types.map((g) => (
+            <button key={g.id} className={`c-${g.id}${active === g.id ? ' on' : ''}`} aria-pressed={active === g.id}
+              onClick={() => pick(active === g.id ? '' : g.id)}><b />{g.label}<span>{g.items.length}</span></button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Every filter, in a bar above the lists and the graph: `children` are the page's own. */
+const Filters = ({ children, showAll = false, ...types }) => (
+  <div className="filters" role="group" aria-label="Filtros">
+    <TypePicker {...types} />
+    {children}
+    {!showAll && <Limits />}
+  </div>
+)
+
+function Hidden({ count }) {
+  const { setLimits } = useContext(Ctx)
+  return count > 0 && (
+    <p className="dim">{count} {count === 1 ? 'escondido' : 'escondidos'} pelo orçamento e por onde achar. <button className="link" onClick={() => setLimits(NO_LIMITS)}>Mostrar tudo</button></p>
+  )
+}
+
+/** Any list of ingredients, grouped by food type. Opening a type lists all of it.
+    `filters` are the page's own, `extra` is a second list under the first. */
+function Grouped({ items, limit = 12, showAll = false, extra = [], empty = 'Nada encontrado.', filters }) {
+  const { limits } = useContext(Ctx)
+  const top = useRef(null)
+  const [cat, setCat] = useType()
   const last = useRef(cat)
   useEffect(() => {
     if (last.current === cat) return
@@ -147,8 +208,6 @@ function Grouped({ items, limit = 12, showAll = false, extra = [], empty = 'Nada
   const both = [...within, ...others]
   const types = groupByCat(both)
   const active = types.some((g) => g.id === cat) ? cat : ''
-  const limited = showAll ? 0 : (limits.price !== DEFAULT_LIMITS.price) + (limits.rarity !== DEFAULT_LIMITS.rarity)
-  const on = filtersOn + limited + (active ? 1 : 0)
   const list = (all, max) => (
     <div className={'groups' + (active ? ' single' : '')}>
       {groupByCat(all).filter((g) => !active || g.id === active)
@@ -157,22 +216,9 @@ function Grouped({ items, limit = 12, showAll = false, extra = [], empty = 'Nada
   )
   return (
     <div className="layout" ref={top}>
-      <button className="toggle" aria-expanded={open} onClick={() => setOpen(!open)}>Filtros{on > 0 && ` (${on})`}</button>
-      <div className={'side' + (open ? ' open' : '')} role="group" aria-label="Filtros">
-        {filters}
-        {!showAll && <Limits />}
-        <div className="cats" role="group" aria-label="Tipo de alimento">
-          <button className={active ? '' : 'on'} aria-pressed={!active} onClick={() => setCat('')}>Tudo<span>{both.length}</span></button>
-          {types.map((g) => (
-            <button key={g.id} className={`c-${g.id}${active === g.id ? ' on' : ''}`} aria-pressed={active === g.id}
-              onClick={() => setCat(active === g.id ? '' : g.id)}><b />{g.label}<span>{g.items.length}</span></button>
-          ))}
-        </div>
-      </div>
+      <Filters showAll={showAll} types={types} total={both.length} active={active} setCat={setCat}>{filters}</Filters>
       <div className="lists">
-        {hidden > 0 && (
-          <p className="dim">{hidden} {hidden === 1 ? 'escondido' : 'escondidos'} pelo orçamento e por onde achar. <button className="link" onClick={() => setLimits(NO_LIMITS)}>Mostrar tudo</button></p>
-        )}
+        <Hidden count={hidden} />
         {within.length ? list(within, limit) : <p className="dim">{items.length ? 'Nada dentro dos filtros.' : empty}</p>}
         {others.length > 0 && <><h2>Combina com todos menos um <span>{others.length}</span></h2>{list(others, 6)}</>}
       </div>
@@ -180,7 +226,7 @@ function Grouped({ items, limit = 12, showAll = false, extra = [], empty = 'Nada
   )
 }
 
-function Search() {
+function Search({ hrefOf }) {
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [open, setOpen] = useState(false)
@@ -193,7 +239,7 @@ function Search() {
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
   }, [])
-  const go = (r) => { location.hash = linkTo(entries[r.id]); setQ(''); setOpen(false); input.current.blur() }
+  const go = (r) => { location.hash = hrefOf(entries[r.id]); setQ(''); setOpen(false); input.current.blur() }
   const onKey = (e) => {
     if (e.key === 'Escape') setOpen(false)
     else if (e.key === 'Enter' && results[sel]) go(results[sel])
@@ -235,21 +281,113 @@ function Tags({ items, common = false }) {
   ))
 }
 
-function Home() {
-  const [season, setSeason] = useState('')
-  const [cuisine, setCuisine] = useState('')
-  const items = useMemo(() => entries.filter((e) => !isMeta(e) && (!season || inSeason(e, season)) && (!cuisine || graph[e.id].has(+cuisine)))
-    .map((e) => ({ text: e.name, to: e.id, cat: e.cat, cost: e.cost })).sort((a, b) => a.text.localeCompare(b.text, 'pt-BR')), [season, cuisine])
+const byName = (a, b) => a.text.localeCompare(b.text, 'pt-BR')
+const itemOf = (e) => ({ text: e.name, to: e.id, cat: e.cat, cost: e.cost })
+const INGREDIENTS = entries.filter((e) => !isMeta(e)).map(itemOf).sort(byName)
+
+const MinStrength = ({ min, setMin }) => (
+  <label>Força <select className={min > 1 ? 'on' : ''} value={min} onChange={(e) => setMin(+e.target.value)}>
+    <option value={1}>Qualquer força</option><option value={2}>Muito bom ou mais</option><option value={3}>Só clássicos</option>
+  </select></label>
+)
+
+const Views = ({ list = false }) => (
+  <nav className="views" aria-label="Modo de ver">
+    <a href="#/" aria-current={list ? undefined : 'page'}>Explorar</a>
+    <a href="#/lista" aria-current={list ? 'page' : undefined}>Lista</a>
+  </nav>
+)
+
+/** What the ingredients put together so far lead to: Anna's recipes, and what completes a known combination. */
+function Leads({ ids, onAdd }) {
+  const recipes = recipesFor(ids)
+  const { done, missing } = useMemo(() => formulasFor(ids), [ids])
+  const more = ids.length > 1 ? missing : []
+  if (!recipes.length && !more.length && !done) return null
   return (
     <>
-      <h1>O que você vai cozinhar?</h1>
+      {done && <p className="done"><Icon name="check" size={16} /> Combinação completa</p>}
+      {recipes.length > 0 && <p className="tags"><span>Vira</span>{recipes.slice(0, 3).map(([title, url]) => <a key={url} href={url}>{title}</a>)}</p>}
+      {more.length > 0 && <p className="tags"><span>Fecha com</span>{more.map((left) => (
+        <button key={left.join()} onClick={() => onAdd(left)}>{left.map((id) => entries[id].name).join(' + ')}</button>
+      ))}</p>}
+    </>
+  )
+}
+
+/** The explorer: a cloud of everything, or of what goes with the ingredients in the address (`foco`). */
+function Explore() {
+  const { params, limits, setPot } = useContext(Ctx)
+  const [min, setMin] = useState(1)
+  const [cat, setCat] = useType()
+  const address = params.getAll('foco').join('\n')
+  const nuclei = useMemo(() => [...new Set(address.split('\n').flatMap(current).map((k) => byKey.get(k)).filter((e) => !isMeta(e)))], [address])
+  const ids = useMemo(() => nuclei.map((e) => e.id), [nuclei])
+  const all = useMemo(() => (ids.length > 1 ? around(ids)
+    : ids.length ? pairingsOf(nuclei[0]).filter((p) => p.to >= 0 && p.to !== ids[0] && !isMeta(p)).map((p) => ({ ...p, strength: graph[ids[0]].get(p.to), all: true }))
+      : INGREDIENTS), [ids])
+  const strong = useMemo(() => (ids.length ? all.filter((p) => p.strength >= min) : all), [all, ids, min])
+  const within = useMemo(() => strong.filter((x) => affordable(x.cost, limits)), [strong, limits])
+  const shared = useMemo(() => within.filter((x) => x.all !== false), [within])
+  const types = groupByCat(shared)
+  const active = types.some((g) => g.id === cat) ? cat : ''
+  const items = useMemo(() => (active ? within.filter((x) => x.cat === active) : within), [within, active])
+  const hidden = strong.filter((x) => x.all !== false).length - shared.length
+  const go = (list) => { location.hash = graphOf(...list) }
+  // Bonding is combining: the same ingredients follow to the other pages.
+  const bond = (next) => { const list = [...new Set([...ids, ...next])].map((id) => entries[id]); setPot(list.map((e) => e.key)); go(list) }
+  const drop = (id) => { const list = nuclei.filter((e) => e.id !== id); setPot(list.length > 1 ? list.map((e) => e.key) : []); go(list) }
+  const type = nuclei.length === 1 && CATS.find((c) => c.id === nuclei[0].cat)
+  return (
+    <>
+      <div className="head">
+        <div>
+          {type && <p className={'tag c-' + type.id}><b />{type.label}</p>}
+          <h1>{!nuclei.length ? 'O que você vai cozinhar?' : nuclei.length === 1 ? nuclei[0].name : nuclei.map((e, i) => (
+            <span key={e.id} className="part">{i > 0 && ' + '}{e.name}<button onClick={() => drop(e.id)} aria-label={`Tirar ${e.name}`} title={`Tirar ${e.name}`}><Icon name="x" size={14} /></button></span>
+          ))}</h1>
+        </div>
+        {nuclei.length > 0 && (
+          <div className="tools">
+            {nuclei.length === 1 ? <a className="button" href={linkTo(nuclei[0])}>Abrir a página</a>
+              : <a className="button" href="#/combine" onClick={() => setPot(nuclei.map((e) => e.key))}>Ver em lista</a>}
+            <a className="button" href="#/">Recomeçar</a>
+          </div>
+        )}
+        <Views />
+      </div>
+      <p className="dim">{!nuclei.length ? 'Abra um ingrediente, ou jogue um em cima do outro.'
+        : nuclei.length === 1 ? `${shared.length} ${shared.length === 1 ? 'combinação' : 'combinações'}, ${shared.filter((x) => x.strength === 3).length} clássicas`
+          : shared.length ? `${shared.length} ${shared.length === 1 ? 'combina' : 'combinam'} com ${nuclei.length === 2 ? 'os dois' : 'todos'}` : 'Nada combina com todos.'}</p>
+      <div className="layout exploring">
+        <Filters types={types} total={shared.length} active={active} setCat={setCat}>
+          {nuclei.length > 0 && <MinStrength min={min} setMin={setMin} />}
+        </Filters>
+        <Hidden count={hidden} />
+        <Explorer nuclei={ids} items={items} strengthNames={STRENGTH} hrefWith={(id) => graphOf(entries[id])} pageOf={linkTo}
+          onOpen={(id) => go([entries[id]])} onType={setCat} onSplit={drop}
+          onFuse={(id, onto) => bond(ids.length ? [id] : [onto, id])}>
+          {ids.length > 0 && <Leads ids={ids} onAdd={bond} />}
+        </Explorer>
+      </div>
+    </>
+  )
+}
+
+function List() {
+  const [season, setSeason] = useState('')
+  const [cuisine, setCuisine] = useState('')
+  const items = useMemo(() => INGREDIENTS.filter(({ to }) => (!season || inSeason(entries[to], season)) && (!cuisine || graph[to].has(+cuisine))), [season, cuisine])
+  return (
+    <>
+      <div className="head"><h1>O que você vai cozinhar?</h1><Views list /></div>
       <p className="dim">Abra um ingrediente para ver o que combina com ele, ou toque em + em vários para achar o que combina com todos.</p>
-      <Grouped items={items} limit={10} filtersOn={!!season + !!cuisine} filters={<>
-        {HAS_SEASONS && <label>Estação <select value={season} onChange={(e) => setSeason(e.target.value)}>
+      <Grouped items={items} limit={10} filters={<>
+        {HAS_SEASONS && <label>Estação <select className={season ? 'on' : ''} value={season} onChange={(e) => setSeason(e.target.value)}>
           <option value="">Qualquer</option>
           {SEASONS.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
         </select></label>}
-        {CUISINES.length > 0 && <label>Cozinha <select value={cuisine} onChange={(e) => setCuisine(e.target.value)}>
+        {CUISINES.length > 0 && <label>Cozinha <select className={cuisine ? 'on' : ''} value={cuisine} onChange={(e) => setCuisine(e.target.value)}>
           <option value="">Qualquer</option>
           {CUISINES.map((c) => <option key={c.id} value={c.id}>{c.name.replace(/^Cozinha (?=.)/, '')}</option>)}
         </select></label>}
@@ -279,6 +417,7 @@ function Entry({ entry }) {
       <div className="tools">
         <button className="primary" onClick={() => toggle(entry.key)}>{pot.includes(entry.key) ? 'Tirar da combinação' : 'Pôr na combinação'}</button>
         <button onClick={() => toggleFav(entry.key)} aria-pressed={fav.includes(entry.key)}>{fav.includes(entry.key) ? '★ Salvo' : '☆ Salvar'}</button>
+        {!isMeta(entry) && <a className="button" href={graphOf(entry)}>Explorar</a>}
       </div>
       {entry.note && <p className="note">{entry.note}</p>}
       {entry.mentionOnly && <p className="dim">Não tem lista própria: aqui aparece tudo que cita este item.</p>}
@@ -299,11 +438,9 @@ function Entry({ entry }) {
         <p className="tags"><span>Receitas da Anna</span>{entry.recipes.map(([title, url]) => <a key={url} href={url}>{title}</a>)}</p>
       )}
       <h2>{isMeta(entry) ? 'Ingredientes típicos' : 'Combina com'}</h2>
-      <Grouped items={items} filtersOn={!!q + (min > 1)} filters={<>
+      <Grouped items={items} filters={<>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrar a lista" aria-label="Filtrar a lista" />
-        <label>Força <select value={min} onChange={(e) => setMin(+e.target.value)}>
-          <option value={1}>Todas</option><option value={2}>Muito bom ou mais</option><option value={3}>Só clássicos</option>
-        </select></label>
+        <MinStrength min={min} setMin={setMin} />
       </>} />
     </>
   )
@@ -329,7 +466,7 @@ function Combine() {
 
 function Saved() {
   const { fav } = useContext(Ctx)
-  const items = useMemo(() => fav.map((k) => byKey.get(k)).map((e) => ({ text: e.name, to: e.id, cat: e.cat, cost: e.cost })), [fav])
+  const items = useMemo(() => fav.map((k) => itemOf(byKey.get(k))), [fav])
   return <><h1>Salvos</h1>{items.length ? <Grouped items={items} showAll /> : <p className="dim">Abra um ingrediente e toque em Salvar para guardá-lo aqui.</p>}</>
 }
 
@@ -343,18 +480,20 @@ export default function App() {
   let key = ''
   try { key = route.startsWith('i/') ? decodeURIComponent(route.slice(2)) : '' } catch { /* bad link */ }
   const entry = byKey.get(current(key)[0])
+  const exploring = !entry && !['combine', 'saved', 'lista'].includes(route)
   return (
-    <Ctx.Provider value={{ params, pot, fav, limits, setLimits, toggle: flip(setPot), toggleFav: flip(setFav) }}>
+    <Ctx.Provider value={{ params, pot, fav, limits, setLimits, setPot, toggle: flip(setPot), toggleFav: flip(setFav) }}>
       <div className="pw">
-      <div className="pw-bar"><Search /><a href="#/saved">Salvos{fav.length > 0 && ` (${fav.length})`}</a></div>
-      <div className="pw-main">{entry ? <Entry key={entry.id} entry={entry} /> : route === 'combine' ? <Combine /> : route === 'saved' ? <Saved /> : <Home />}</div>
-      {pot.length > 0 && (
+      <div className="pw-bar"><Search hrefOf={exploring ? (e) => (isMeta(e) ? linkTo(e) : graphOf(e)) : linkTo} /><a href="#/saved">Salvos{fav.length > 0 && ` (${fav.length})`}</a></div>
+      <div className="pw-main">{entry ? <Entry key={entry.id} entry={entry} /> : route === 'combine' ? <Combine /> : route === 'saved' ? <Saved /> : exploring ? <Explore /> : <List />}</div>
+      {pot.length > 0 && !(exploring && params.has('foco')) && (
         <aside aria-label="Combinação">
           <div className="pot">{pot.map((k) => (
             <button key={k} className={'c-' + byKey.get(k).cat} onClick={() => flip(setPot)(k)} aria-label={`Tirar ${byKey.get(k).name}`}>{byKey.get(k).name} <Icon name="x" size={14} /></button>
           ))}</div>
           <button onClick={() => setPot([])}>Limpar</button>
-          <a className="primary" href="#/combine">Ver combinações</a>
+          {route === 'combine' ? null : <a className="primary" href="#/combine">Ver combinações</a>}
+          <a className="button" href={graphOf(...pot.map((k) => byKey.get(k)))}>Explorar</a>
         </aside>
       )}
       </div>

@@ -66,6 +66,37 @@ export function pairingsOf(e) {
   return [...e.pairs, ...reverse].sort(strongest)
 }
 
+/** How two paired ingredients go together, whichever of them lists the other. */
+export function pairBetween(a, b) {
+  const said = [entries[a].pairs.find((p) => p.to === b), entries[b].pairs.find((p) => p.to === a)]
+  return { strength: graph[a].get(b), why: said.find((p) => p?.why)?.why }
+}
+
+/** What surrounds a molecule: whatever goes with all of `ids`, and (`all: false`) with all but one. */
+export function around(ids) {
+  return entries.filter((e) => !isMeta(e) && !ids.includes(e.id)).map((e) => {
+    const bonds = ids.filter((id) => graph[id].has(e.id))
+    const total = bonds.reduce((sum, id) => sum + graph[id].get(e.id), 0)
+    return { ...row(e.id, Math.round(total / bonds.length)), total, with: bonds, all: bonds.length === ids.length }
+  }).filter((x) => x.with.length >= Math.max(1, ids.length - 1)).sort((a, b) => b.all - a.all || b.total - a.total || strongest(a, b))
+}
+
+// Every combination written down for some ingredient, once, as ids. Those with loose text can't be built.
+const formulas = [...new Map(entries.flatMap((e) => e.combos).map((c) => [...new Set(c.map(([, id]) => id))])
+  .filter((ids) => ids.length > 2 && ids.every((id) => id >= 0)).map((ids) => [[...ids].sort((a, b) => a - b).join(), ids])).values()]
+
+/** Written combinations this one already completes, and what is missing for the nearest others. */
+export function formulasFor(ids) {
+  const holds = formulas.filter((f) => ids.every((id) => f.includes(id))).map((f) => f.filter((id) => !ids.includes(id)))
+  return {
+    done: formulas.some((f) => f.every((id) => ids.includes(id))),
+    missing: holds.filter((left) => left.length).sort((a, b) => a.length - b.length).slice(0, 3),
+  }
+}
+
+/** Anna's recipes that use every one of `ids`. */
+export const recipesFor = (ids) => entries[ids[0]].recipes.filter(([, url]) => ids.every((id) => entries[id].recipes.some((r) => r[1] === url)))
+
 export function matchAll(ids) {
   const score = new Map()
   for (const id of ids)

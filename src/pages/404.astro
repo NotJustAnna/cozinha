@@ -1,0 +1,14 @@
+---
+// CloudFront serves this for missing pages (custom_error_response in the iac repo, infrastructure/aws-cozinha).
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE_TITLE } from '../consts';
+---
+
+<BaseLayout title={`Página não encontrada — ${SITE_TITLE}`} description="Não tem nada neste endereço.">
+	<div class="pt-2">
+		<h1 class="text-h1 font-display">Página não encontrada</h1>
+		<p class="mt-4">
+			Não tem nada neste endereço. Que tal ver as <a class="underline underline-offset-2" href="/receitas/">receitas</a>?
+		</p>
+	</div>
+</BaseLayout>
